@@ -18,7 +18,7 @@ const FARM: EnrichedFarm = {
   id: "farm-1", user_id: "u-1", name: "South Plot", region: "Skopje", owner_name: "Ana P",
   size_ha: 2, latitude: 41.99, longitude: 21.43, water_quota_liters: 50000,
   crop_name: "tomato", soil_type: "loam",
-  ndvi: 0.6, soilMoisture: 40, stress: "healthy", recommendedLiters: 0,
+  ndvi: 0.6, soilMoisture: 40, stress: "healthy", action: "ok", recommendedLiters: 0,
   windowStart: "04:00", windowEnd: "04:30", history: [], lastReadingAt: null,
 };
 

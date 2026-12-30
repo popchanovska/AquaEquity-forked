@@ -2,12 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import {
-  recommendedLiters,
-  recommendedWindow,
-  stressFromNdvi,
-  type StressLevel,
-} from "@/lib/irrigation";
+import type { StressLevel } from "@/lib/irrigation";
+import { actionFromReading, type FarmAction } from "@/lib/farmStatus";
 
 export interface Farm {
   id: string;
@@ -42,6 +38,8 @@ export interface FarmReading {
   recommended_window_start: string | null;
   recommended_window_end: string | null;
   stress_level: string | null;
+  /** Decided by the backend: irrigate (liters > 0) / watch / ok. */
+  action?: "irrigate" | "watch" | "ok";
   fetched_at: string;
 }
 
@@ -59,11 +57,20 @@ export interface EnrichedFarm extends Farm {
   ndvi: number | null;
   soilMoisture: number | null;
   stress: StressLevel;
+  /** From the backend only; "no-data" when the farm has no reading yet. */
+  action: FarmAction;
+  /** Backend recommendation; 0 when there is no reading. */
   recommendedLiters: number;
   windowStart: string;
   windowEnd: string;
   history: FarmReading[];
   lastReadingAt: string | null;
+}
+
+const STRESS_LEVELS: readonly string[] = ["healthy", "moderate", "stressed"];
+
+function toStress(level: string | null | undefined): StressLevel {
+  return level && STRESS_LEVELS.includes(level) ? (level as StressLevel) : "unknown";
 }
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -103,20 +110,16 @@ export function useFarms() {
         const latest = history[0];
         const ndvi = latest?.ndvi ?? null;
         const soil = latest?.soil_moisture_pct ?? null;
-        const liters =
-          latest?.recommended_water_liters ?? recommendedLiters(soil, ndvi, f.size_ha);
-        const win =
-          latest?.recommended_window_start && latest?.recommended_window_end
-            ? { start: latest.recommended_window_start, end: latest.recommended_window_end }
-            : recommendedWindow(liters);
+        const action = actionFromReading(latest);
         return {
           ...f,
           ndvi,
           soilMoisture: soil,
-          stress: (latest?.stress_level as StressLevel) || stressFromNdvi(ndvi),
-          recommendedLiters: liters,
-          windowStart: win.start,
-          windowEnd: win.end,
+          stress: toStress(latest?.stress_level),
+          action,
+          recommendedLiters: action === "no-data" ? 0 : Math.max(0, latest?.recommended_water_liters ?? 0),
+          windowStart: latest?.recommended_window_start ?? "—",
+          windowEnd: latest?.recommended_window_end ?? "—",
           history,
           lastReadingAt: latest?.fetched_at ?? null,
         };

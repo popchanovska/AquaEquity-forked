@@ -12,6 +12,7 @@ const stressBadge: Record<EnrichedFarm["stress"], { label: string; cls: string }
   healthy: { label: "Healthy", cls: "bg-[hsl(var(--healthy)/0.15)] text-[hsl(var(--healthy))] border-transparent" },
   moderate: { label: "Moderate", cls: "bg-[hsl(var(--moderate)/0.15)] text-[hsl(var(--moderate))] border-transparent" },
   stressed: { label: "Stressed", cls: "bg-[hsl(var(--stressed)/0.15)] text-[hsl(var(--stressed))] border-transparent" },
+  unknown: { label: "No data", cls: "bg-muted text-muted-foreground border-transparent" },
 };
 
 export function FarmCard({
@@ -83,21 +84,33 @@ export function FarmCard({
             <span className="tabular-nums font-medium text-foreground">{farm.soilMoisture?.toFixed(0) ?? "—"}%</span>
           </div>
           <Progress value={moisturePct} className="h-2 mt-3" />
-          <div className="mt-1.5 text-[10px] text-muted-foreground">Target ≥ 35%</div>
         </div>
       </div>
 
       <div className="rounded-lg bg-accent/60 border border-accent p-3 text-sm">
-        <div className="flex items-center justify-between">
+        {farm.action === "irrigate" ? (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-accent-foreground font-medium inline-flex items-center gap-1.5">
+                <Droplets className="h-4 w-4" /> Irrigate today
+              </span>
+              <span className="tabular-nums font-semibold">{formatLiters(farm.recommendedLiters)}</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-accent-foreground/80">
+              <Clock className="h-3 w-3" />
+              <span>Window {farm.windowStart} – {farm.windowEnd}</span>
+            </div>
+          </>
+        ) : (
           <span className="text-accent-foreground font-medium inline-flex items-center gap-1.5">
-            <Droplets className="h-4 w-4" /> Recommended water
+            <Droplets className="h-4 w-4" />
+            {farm.action === "no-data"
+              ? "No data yet"
+              : farm.action === "watch"
+                ? "No water needed today (getting drier)"
+                : "No water needed today"}
           </span>
-          <span className="tabular-nums font-semibold">{formatLiters(farm.recommendedLiters)}</span>
-        </div>
-        <div className="mt-1.5 flex items-center gap-1.5 text-xs text-accent-foreground/80">
-          <Clock className="h-3 w-3" />
-          <span>Window {farm.windowStart} – {farm.windowEnd}</span>
-        </div>
+        )}
       </div>
 
       {canRecordIrrigation && needsIrrigationRecord(lastIrrigationDate) && (

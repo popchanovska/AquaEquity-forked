@@ -130,8 +130,8 @@ export default function Dashboard() {
                   <Stat label="Soil type" value={details.soil_type ?? "—"} />
                   <Stat label="NDVI" value={details.ndvi?.toFixed(2) ?? "—"} />
                   <Stat label="Soil moisture" value={details.soilMoisture != null ? `${details.soilMoisture.toFixed(0)}%` : "—"} />
-                  <Stat label="Recommended water" value={formatLiters(details.recommendedLiters)} />
-                  <Stat label="Window" value={`${details.windowStart} – ${details.windowEnd}`} />
+                  <Stat label="Recommended water" value={details.action === "irrigate" ? formatLiters(details.recommendedLiters) : "None today"} />
+                  <Stat label="Window" value={details.action === "irrigate" ? `${details.windowStart} – ${details.windowEnd}` : "—"} />
                 </div>
                 <Card className="p-4">
                   <div className="text-sm font-medium mb-2">NDVI history</div>
