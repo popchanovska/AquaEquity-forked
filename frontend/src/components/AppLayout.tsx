@@ -19,12 +19,12 @@ export default function AppLayout() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-16 items-center justify-between gap-6">
-          <Link to="/" className="flex items-center gap-2.5 group">
+        <div className="container flex h-16 items-center justify-between gap-2 sm:gap-6">
+          <Link to="/" aria-label="AquaField home" className="flex shrink-0 items-center gap-2.5 group">
             <div className="h-9 w-9 rounded-lg bg-gradient-hero grid place-items-center text-primary-foreground shadow-elev-sm">
               <Droplets className="h-5 w-5" />
             </div>
-            <div className="leading-tight">
+            <div data-testid="brand-text" className="leading-tight hidden sm:block">
               <div className="font-semibold tracking-tight">AquaField</div>
               <div className="text-[11px] text-muted-foreground">Smart irrigation · MK</div>
             </div>
@@ -38,22 +38,23 @@ export default function AppLayout() {
                 <NavLink
                   key={t.to}
                   to={t.to}
+                  aria-label={t.label}
                   className={cn(
-                    "flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    "flex items-center gap-2 rounded-md px-2 lg:px-3 py-1.5 text-sm font-medium transition-colors",
                     active
                       ? "bg-background text-foreground shadow-elev-sm"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   <Icon className="h-4 w-4" />
-                  <span className="hidden sm:inline">{t.label}</span>
+                  <span data-testid="tab-label" className="hidden lg:inline">{t.label}</span>
                 </NavLink>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
               <span className="h-2 w-2 rounded-full bg-healthy animate-pulse" />
               Live · 5 min
             </div>
@@ -61,13 +62,14 @@ export default function AppLayout() {
               <Button
                 variant="outline"
                 size="sm"
+                aria-label="Sign out"
                 onClick={() => { signOut(); navigate("/"); }}
               >
                 <LogOut className="h-4 w-4" />
                 <span className="hidden sm:inline">Sign out</span>
               </Button>
             ) : (
-              <Button size="sm" onClick={() => navigate("/auth")}>
+              <Button size="sm" aria-label="Sign in" onClick={() => navigate("/auth")}>
                 <LogIn className="h-4 w-4" />
                 <span className="hidden sm:inline">Sign in</span>
               </Button>
