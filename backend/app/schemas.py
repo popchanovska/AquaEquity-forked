@@ -9,7 +9,9 @@ from __future__ import annotations
 from datetime import date as Date, datetime, timedelta
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.services.irrigation_decision import FarmAction, farm_action
 
 
 class FarmBase(BaseModel):
@@ -57,6 +59,12 @@ class FarmReadingRead(BaseModel):
     recommended_window_end: Optional[str] = None
     stress_level: Optional[str] = None
     fetched_at: datetime
+
+    @computed_field
+    @property
+    def action(self) -> FarmAction:
+        """What the farm needs today: irrigate / watch / ok (decided only here)."""
+        return farm_action(self.recommended_water_liters, self.stress_level)
 
 
 class AlertCreate(BaseModel):

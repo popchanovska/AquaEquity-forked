@@ -9,21 +9,22 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { EnrichedFarm } from "@/hooks/useFarmData";
-import { formatLiters } from "@/lib/irrigation";
+import { formatLiters, stressColor } from "@/lib/irrigation";
+import { countActions } from "@/lib/farmStatus";
 
 export default function Overview() {
   const { data: farms = [], isLoading } = useFarms();
   const [selected, setSelected] = useState<EnrichedFarm | null>(null);
 
   const stats = useMemo(() => {
-    if (!farms.length) return { count: 0, ndvi: 0, soil: 0, stressed: 0 };
+    if (!farms.length) return { count: 0, ndvi: 0, soil: 0, toIrrigate: 0 };
     const ndviVals = farms.map((f) => f.ndvi).filter((v): v is number => v != null);
     const soilVals = farms.map((f) => f.soilMoisture).filter((v): v is number => v != null);
     return {
       count: farms.length,
       ndvi: ndviVals.length ? ndviVals.reduce((a, b) => a + b, 0) / ndviVals.length : 0,
       soil: soilVals.length ? soilVals.reduce((a, b) => a + b, 0) / soilVals.length : 0,
-      stressed: farms.filter((f) => f.stress === "stressed").length,
+      toIrrigate: countActions(farms).irrigate,
     };
   }, [farms]);
 
@@ -42,7 +43,7 @@ export default function Overview() {
         farms: list.length,
         avgNdvi: ndviVals.length ? ndviVals.reduce((a, b) => a + b, 0) / ndviVals.length : 0,
         avgSoil: soilVals.length ? soilVals.reduce((a, b) => a + b, 0) / soilVals.length : 0,
-        atRisk: list.filter((f) => f.stress !== "healthy").length,
+        toIrrigate: countActions(list).irrigate,
       };
     });
   }, [farms]);
@@ -73,7 +74,7 @@ export default function Overview() {
           <StatCard label="Active farms" value={String(stats.count)} icon={Sprout} />
           <StatCard label="Avg NDVI" value={stats.ndvi ? stats.ndvi.toFixed(2) : "—"} hint="Crop health index" icon={Leaf} tone="healthy" />
           <StatCard label="Avg soil moisture" value={stats.soil ? `${stats.soil.toFixed(0)}%` : "—"} icon={Droplets} />
-          <StatCard label="Farms at risk" value={String(stats.stressed)} hint="Stressed crops" icon={AlertTriangle} tone={stats.stressed ? "stressed" : "healthy"} />
+          <StatCard label="Need irrigation" value={String(stats.toIrrigate)} hint="Fields to water today" icon={AlertTriangle} tone={stats.toIrrigate ? "stressed" : "healthy"} />
         </div>
       </section>
 
@@ -82,7 +83,7 @@ export default function Overview() {
           <div className="mb-3 flex items-end justify-between">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">Farm map</h2>
-              <p className="text-sm text-muted-foreground">Color = crop stress level. Click a farm for details.</p>
+              <p className="text-sm text-muted-foreground">Color = soil water (from the model). Click a farm for details.</p>
             </div>
           </div>
           {isLoading ? (
@@ -92,9 +93,10 @@ export default function Overview() {
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <Legend color="hsl(145 60% 42%)" label="Healthy (NDVI ≥ 0.6)" />
-            <Legend color="hsl(38 92% 50%)" label="Moderate (0.4–0.6)" />
-            <Legend color="hsl(0 75% 52%)" label="Stressed (< 0.4)" />
+            <Legend color={stressColor("healthy")} label="Enough water" />
+            <Legend color={stressColor("moderate")} label="Getting drier" />
+            <Legend color={stressColor("stressed")} label="Needs water" />
+            <Legend color={stressColor("unknown")} label="No data yet" />
           </div>
         </div>
 
@@ -110,7 +112,7 @@ export default function Overview() {
                 <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
                   <Metric label="NDVI" value={r.avgNdvi ? r.avgNdvi.toFixed(2) : "—"} />
                   <Metric label="Soil" value={r.avgSoil ? `${r.avgSoil.toFixed(0)}%` : "—"} />
-                  <Metric label="At risk" value={String(r.atRisk)} tone={r.atRisk ? "stressed" : "healthy"} />
+                  <Metric label="Irrigate" value={String(r.toIrrigate)} tone={r.toIrrigate ? "stressed" : "healthy"} />
                 </div>
               </Card>
             ))}
@@ -134,8 +136,10 @@ export default function Overview() {
                 <Row label="Size" value={`${selected.size_ha} ha`} />
                 <Row label="NDVI" value={selected.ndvi?.toFixed(2) ?? "—"} />
                 <Row label="Soil moisture" value={selected.soilMoisture != null ? `${selected.soilMoisture.toFixed(0)}%` : "—"} />
-                <Row label="Recommended water" value={formatLiters(selected.recommendedLiters)} />
-                <Row label="Irrigation window" value={`${selected.windowStart} – ${selected.windowEnd}`} />
+                <Row label="Today" value={actionLabel(selected)} />
+                {selected.action === "irrigate" && (
+                  <Row label="Irrigation window" value={`${selected.windowStart} – ${selected.windowEnd}`} />
+                )}
               </div>
               <Button asChild className="mt-6 w-full">
                 <Link to="/dashboard">Open in dashboard</Link>
@@ -146,6 +150,15 @@ export default function Overview() {
       </Sheet>
     </>
   );
+}
+
+function actionLabel(farm: EnrichedFarm): string {
+  switch (farm.action) {
+    case "irrigate": return `Irrigate ${formatLiters(farm.recommendedLiters)}`;
+    case "watch": return "No water needed (getting drier)";
+    case "ok": return "No water needed";
+    case "no-data": return "No data yet";
+  }
 }
 
 function Legend({ color, label }: { color: string; label: string }) {

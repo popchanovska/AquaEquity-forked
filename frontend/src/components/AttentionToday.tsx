@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, Droplets, MapPin, Clock, CloudRain, Cloud, Sun, CloudSun } from "lucide-react";
 import type { EnrichedFarm } from "@/hooks/useFarmData";
 import { formatLiters } from "@/lib/irrigation";
+import { countActions, needsIrrigation } from "@/lib/farmStatus";
 import { canonicalRegionName, regionCoord } from "@/lib/regionCoords";
 
 interface ForecastDay {
@@ -49,8 +50,8 @@ function AttentionCard({ farm }: { farm: EnrichedFarm }) {
     staleTime: 30 * 60 * 1000,
   });
 
+  // Information only: the decision comes from the backend (it doesn't use forecasts yet).
   const todayRain = forecast?.[0]?.precip ?? 0;
-  const skipIrrigation = todayRain >= 2;
 
   return (
     <Card className="p-5 bg-gradient-card shadow-elev-sm flex flex-col gap-4">
@@ -63,40 +64,26 @@ function AttentionCard({ farm }: { farm: EnrichedFarm }) {
           </div>
         </div>
         <Badge variant="outline" className="bg-[hsl(var(--stressed)/0.15)] text-[hsl(var(--stressed))] border-transparent">
-          Needs attention
+          Needs water
         </Badge>
       </header>
 
-      <div
-        className={`rounded-lg border p-4 ${
-          skipIrrigation
-            ? "bg-[hsl(var(--healthy)/0.1)] border-[hsl(var(--healthy)/0.3)]"
-            : "bg-[hsl(var(--stressed)/0.1)] border-[hsl(var(--stressed)/0.3)]"
-        }`}
-      >
-        {skipIrrigation ? (
-          <>
-            <div className="inline-flex items-center gap-2 font-semibold text-[hsl(var(--healthy))]">
-              <CloudRain className="h-4 w-4" />
-              SKIP IRRIGATION TODAY
-            </div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              {todayRain.toFixed(1)} mm rain expected — no irrigation needed.
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="inline-flex items-center gap-2 font-semibold text-[hsl(var(--stressed))]">
-              <Droplets className="h-4 w-4" />
-              IRRIGATE TODAY at {farm.windowStart}
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <Clock className="h-3 w-3" /> {farm.windowStart} – {farm.windowEnd}
-              </span>
-              <span className="tabular-nums font-semibold">{formatLiters(farm.recommendedLiters)}</span>
-            </div>
-          </>
+      <div className="rounded-lg border p-4 bg-[hsl(var(--stressed)/0.1)] border-[hsl(var(--stressed)/0.3)]">
+        <div className="inline-flex items-center gap-2 font-semibold text-[hsl(var(--stressed))]">
+          <Droplets className="h-4 w-4" />
+          IRRIGATE TODAY at {farm.windowStart}
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
+            <Clock className="h-3 w-3" /> {farm.windowStart} – {farm.windowEnd}
+          </span>
+          <span className="tabular-nums font-semibold">{formatLiters(farm.recommendedLiters)}</span>
+        </div>
+        {todayRain > 0 && (
+          <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <CloudRain className="h-3 w-3" />
+            Rain forecast today: {todayRain.toFixed(1)} mm (not yet included in the recommendation)
+          </div>
         )}
 
         <div className="mt-4 rounded-md border bg-card/60 p-2.5">
@@ -135,7 +122,8 @@ function AttentionCard({ farm }: { farm: EnrichedFarm }) {
 }
 
 export function AttentionToday({ farms }: { farms: EnrichedFarm[] }) {
-  const needsAttention = farms.filter((f) => f.stress !== "healthy" || (f.soilMoisture ?? 100) < 35);
+  const toIrrigate = farms.filter(needsIrrigation);
+  const { watch } = countActions(farms);
 
   return (
     <Card className="p-6 bg-gradient-card shadow-elev-sm">
@@ -147,19 +135,24 @@ export function AttentionToday({ farms }: { farms: EnrichedFarm[] }) {
           <div>
             <div className="text-xs uppercase tracking-wide text-muted-foreground">Attention today</div>
             <div className="text-xl font-semibold tracking-tight tabular-nums">
-              {needsAttention.length} {needsAttention.length === 1 ? "field needs" : "fields need"} attention
+              {toIrrigate.length} {toIrrigate.length === 1 ? "field needs" : "fields need"} irrigation today
             </div>
+            {watch > 0 && (
+              <div className="text-xs text-muted-foreground mt-0.5">
+                {watch} {watch === 1 ? "field is" : "fields are"} getting drier, no water needed today
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {needsAttention.length === 0 ? (
+      {toIrrigate.length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          All your fields are healthy today. No irrigation action required.
+          No irrigation needed today.
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {needsAttention.map((f) => (
+          {toIrrigate.map((f) => (
             <AttentionCard key={f.id} farm={f} />
           ))}
         </div>
