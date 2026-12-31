@@ -59,7 +59,7 @@ export default function Overview() {
               Live Sentinel-2 + Open-Meteo
             </div>
             <h1 className="mt-4 text-3xl md:text-5xl font-semibold tracking-tight">
-              Smart irrigation for North Macedonia
+              Smart irrigation for Macedonia
             </h1>
             <p className="mt-3 text-primary-foreground/85 text-base md:text-lg">
               Real-time crop stress and soil moisture insights help rural farmers
@@ -101,8 +101,15 @@ export default function Overview() {
         </div>
 
         <div>
-          <h2 className="text-lg font-semibold tracking-tight mb-3">Regions</h2>
-          <div className="space-y-3">
+          {/* Same header height as the map's, so the list's top lines up with the map. */}
+          <div className="mb-3">
+            <h2 className="text-lg font-semibold tracking-tight">Regions</h2>
+            <p className="text-sm text-muted-foreground">
+              {byRegion.length} {byRegion.length === 1 ? "region" : "regions"}
+            </p>
+          </div>
+          {/* Wide screens: as tall as the map (520 px) and scrolls inside. */}
+          <div data-testid="regions-list" className="space-y-3 lg:h-[520px] lg:overflow-y-auto lg:pr-1">
             {byRegion.map((r) => (
               <Card key={r.region} className="p-4 bg-gradient-card">
                 <div className="flex items-center justify-between">
