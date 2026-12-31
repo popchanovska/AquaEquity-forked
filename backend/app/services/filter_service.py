@@ -32,7 +32,7 @@ from app.db_models import Farm, FarmReading, FilterState, IrrigationEvent
 from app.services.estimation import data_inputs
 from app.services.estimation.estimator_service import estimator_service
 from app.services.estimation.parameters import SoilCropParams, get_crop_params
-from app.services.estimation.state_model import irrigation_control
+from app.services.estimation.irrigation_rule import expected_rain_mm
 from app.services.weather import weather_client
 
 SPINUP_DAYS = 14
@@ -200,8 +200,10 @@ def advance_farm(
     db.flush()
 
     geometry = farm_geometry(farm)
+    # One day more than needed: tomorrow's forecast rain is part of today's decision.
     weather_by_day = {
-        w["date"]: w for w in fetch_weather_range(geometry, first.isoformat(), until.isoformat())
+        w["date"]: w
+        for w in fetch_weather_range(geometry, first.isoformat(), (until + timedelta(days=1)).isoformat())
     }
     images = fetch_satellite_range(geometry, first, until, params)
     irrigation = _recorded_irrigation_mm(db, farm.id, first, until)
@@ -216,8 +218,10 @@ def advance_farm(
     while day <= until:
         iso = day.isoformat()
         weather = weather_by_day.get(iso) or weather_client._fallback_weather()
-        # Same timing as before (decided from yesterday's estimate); step F changes the rule.
-        recommended = irrigation_control(float(ekf.x[0]), params)
+        tomorrow = weather_by_day.get((day + timedelta(days=1)).isoformat()) or {}
+        rain_next = 0.0
+        if tomorrow.get("weather_source") != "fallback":
+            rain_next = expected_rain_mm(tomorrow.get("rain_mm"), tomorrow.get("rain_probability_pct"))
 
         image = images.get(day)
         if image is not None:
@@ -237,6 +241,7 @@ def advance_farm(
             satellite=satellite,
             auto_irrigate=False,
             explicit_irrigation_mm=irrigation.get(day, 0.0),
+            expected_rain_next_mm=rain_next,
         )
         new_rows.append(FilterState(
             farm_id=farm.id,
@@ -258,7 +263,7 @@ def advance_farm(
             R=result.get("R_satellite") if result["updated"] else None,
             kalman_gain=result.get("kalman_gain"),
             innovation=result.get("innovation"),
-            recommended_irrigation_mm=float(recommended),
+            recommended_irrigation_mm=float(result["recommended_irrigation_mm"]),
         ))
         day += timedelta(days=1)
 

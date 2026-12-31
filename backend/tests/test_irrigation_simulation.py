@@ -111,3 +111,61 @@ def test_very_noisy_images_do_not_wreck_the_estimate():
     s = SimSettings(satellite_noise_mm=60.0)
     r = run_all(s)
     assert r["model + EKF"].estimate_rmse_mm < 1.5 * r["model only"].estimate_rmse_mm
+
+
+# ---------- plan 004 step F: the new rule (uncertainty, forecast rain, 5 mm minimum) ----------
+#
+# The agreed pass rule "less water than the current rule with no more stress days" was NOT met:
+# the current rule uses less water only because it under-waters (the crop is stressed ~80 of 120
+# days). Approved instead (see plans/004): far fewer stress days, (almost) no water wasted to
+# drainage, and never more water than the same rule would give knowing the true soil water.
+
+NEW = {"rule": "new", "z": 1.0}
+
+
+@pytest.fixture(scope="module")
+def new_rule_seasons():
+    return {
+        crop: {
+            "z1": [run_all(SimSettings(crop=crop, seed=s, **NEW)) for s in SEEDS],
+            "z0": [run_all(SimSettings(crop=crop, seed=s, rule="new", z=0.0)) for s in SEEDS],
+        }
+        for crop in CROPS
+    }
+
+
+@pytest.mark.parametrize("crop", CROPS)
+def test_new_rule_halves_stress_days(crop, many_seasons, new_rule_seasons):
+    old = _avg(many_seasons[crop], "model + EKF", "stress_days")
+    new = _avg(new_rule_seasons[crop]["z1"], "model + EKF", "stress_days")
+    assert new < 0.5 * old
+
+
+@pytest.mark.parametrize("crop", CROPS)
+def test_new_rule_wastes_almost_no_water(crop, new_rule_seasons):
+    runs = new_rule_seasons[crop]["z1"]
+    assert _avg(runs, "model + EKF", "drainage_mm") < 0.01 * _avg(runs, "model + EKF", "water_mm")
+
+
+@pytest.mark.parametrize("crop", CROPS)
+def test_new_rule_gives_no_more_water_than_with_perfect_knowledge(crop, new_rule_seasons):
+    runs = new_rule_seasons[crop]["z1"]
+    assert _avg(runs, "model + EKF", "water_mm") <= _avg(runs, "true value", "water_mm")
+
+
+@pytest.mark.parametrize("crop", CROPS)
+def test_uncertainty_reduces_stress_days(crop, new_rule_seasons):
+    z1 = _avg(new_rule_seasons[crop]["z1"], "model + EKF", "stress_days")
+    z0 = _avg(new_rule_seasons[crop]["z0"], "model + EKF", "stress_days")
+    assert z1 < z0
+
+
+def test_new_rule_average_dose_is_at_least_5_mm(capsys):
+    """Each single dose is checked in test_uncertainty_irrigation; here the season average."""
+    from app.services.estimation.irrigation_rule import MIN_DOSE_MM
+    r = run_all(SimSettings(**NEW))
+    for p in r.values():
+        if p.irrigations:
+            assert p.water_mm / p.irrigations >= MIN_DOSE_MM
+    with capsys.disabled():
+        print(f"\ntomato, new rule z=1 (seed 2026):\n{table(r)}")
