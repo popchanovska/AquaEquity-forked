@@ -6,7 +6,12 @@ farm would give it: forecast weather with errors, a crop coefficient that is
 wrong, noisy satellite images every 5-20 days, and the irrigation the farmer
 actually applied (some recommended irrigations are skipped).
 
-Three policies use the current irrigation rule (state_model.irrigation_control):
+Each policy uses one of two rules (SimSettings.rule):
+  - "old": state_model.irrigation_control on the morning estimate (before plan 004 step F)
+  - "new": irrigation_rule.decide_irrigation on the day's predicted state, with its
+           uncertainty (z), tomorrow's expected rain and a 5 mm minimum dose (step F)
+
+Three policies:
   - "true value"   : the rule on the true soil water (best case, not possible in practice)
   - "model only"   : the rule on the model run without satellite updates
   - "model + EKF"  : the rule on the filter (the real run_daily_step code)
@@ -16,6 +21,7 @@ Print the table:  .venv/bin/python -m tests.irrigation_simulation   (from backen
 """
 from __future__ import annotations
 
+import copy
 import math
 import random
 from dataclasses import dataclass, replace
@@ -23,6 +29,7 @@ from dataclasses import dataclass, replace
 from app.services.estimation.data_inputs import _weather_inputs
 from app.services.estimation.estimator_service import estimator_service
 from app.services.estimation.evapotranspiration import clamp
+from app.services.estimation.irrigation_rule import decide_irrigation, expected_rain_mm
 from app.services.estimation.parameters import SoilCropParams, get_crop_params
 from app.services.estimation.state_model import (
     drainage,
@@ -49,6 +56,8 @@ class SimSettings:
     satellite_noise_mm: float = 20.0
     skip_irrigation: float = 0.15    # farmer skips a recommended irrigation
     start_mm: float | None = None    # default: field capacity
+    rule: str = "old"                # "old" or "new" (see module docstring)
+    z: float = 1.0                   # new rule only
 
 
 @dataclass
@@ -59,6 +68,7 @@ class DayInput:
     rain_forecast: float
     satellite_noise: float | None    # None = no image today
     skip: bool
+    rain_chance_pct: float | None = None   # forecast chance of rain (when rain is forecast)
 
 
 @dataclass
@@ -106,7 +116,18 @@ def make_season(s: SimSettings) -> list[DayInput]:
             next_image = d + rng.randint(*s.satellite_gap)
 
         days.append(DayInput(et0, rain, et0_fc, rain_fc, image, rng.random() < s.skip_irrigation))
+    # Chance of rain from a separate generator, so the weather above stays the same as in step E.
+    chance_rng = random.Random(s.seed + 1)
+    for d in days:
+        d.rain_chance_pct = chance_rng.uniform(40, 95) if d.rain_forecast > 0 else None
     return days
+
+
+def _rain_tomorrow(season: list[DayInput], i: int) -> float:
+    if i + 1 >= len(season):
+        return 0.0
+    nxt = season[i + 1]
+    return expected_rain_mm(nxt.rain_forecast, nxt.rain_chance_pct)
 
 
 def _model_inputs(day: DayInput, params: SoilCropParams, true_mm: float, use_satellite: bool) -> dict:
@@ -134,9 +155,12 @@ def run_policy(policy: str, season: list[DayInput], s: SimSettings) -> PolicyRes
     result = PolicyResult(policy)
     sq_err = 0.0
 
-    for day in season:
-        decide_on = x_true if policy == "true value" else float(ekf.x[0])
-        recommended = irrigation_control(decide_on, model)
+    for i, day in enumerate(season):
+        if s.rule == "old":
+            decide_on = x_true if policy == "true value" else float(ekf.x[0])
+            recommended = irrigation_control(decide_on, model)
+        else:
+            recommended = _new_rule_dose(policy, day, season, i, x_true, ekf, model, truth, s)
         applied = 0.0 if (recommended > 0 and day.skip) else recommended
 
         # The true field: real weather, real crop.
@@ -163,6 +187,19 @@ def run_policy(policy: str, season: list[DayInput], s: SimSettings) -> PolicyRes
     return result
 
 
+def _new_rule_dose(policy, day, season, i, x_true, ekf, model, truth, s) -> float:
+    """Decision on the day's predicted state, before anything is irrigated."""
+    rain_next = _rain_tomorrow(season, i)
+    if policy == "true value":
+        u = {"rain_mm": day.rain_true, "irrigation_mm": 0.0, "et0_mm": day.et0_true, "ndvi": truth.default_ndvi}
+        m = float(f_state([x_true], u, truth)[0])
+        return decide_irrigation(m, 0.0, model, expected_rain_mm=rain_next, z=s.z).dose_mm
+    trial = copy.deepcopy(ekf)
+    inputs = _model_inputs(day, model, x_true, use_satellite=False)
+    r = estimator_service.run_daily_step(ekf=trial, params=model, inputs=inputs, explicit_irrigation_mm=0.0)
+    return decide_irrigation(r["x_pred"], r["P_pred"], model, expected_rain_mm=rain_next, z=s.z).dose_mm
+
+
 def run_all(s: SimSettings = SimSettings()) -> dict[str, PolicyResult]:
     season = make_season(s)
     return {p: run_policy(p, season, s) for p in POLICIES}
@@ -179,5 +216,7 @@ def table(results: dict[str, PolicyResult]) -> str:
 
 if __name__ == "__main__":
     for crop in ("tomato", "maize", "wheat"):
-        print(f"\n{crop}:")
-        print(table(run_all(SimSettings(crop=crop))))
+        for label, kw in (("old rule", {}), ("new rule, z=0", {"rule": "new", "z": 0.0}),
+                          ("new rule, z=1", {"rule": "new", "z": 1.0}), ("new rule, z=1.28", {"rule": "new", "z": 1.28})):
+            print(f"\n{crop}, {label}:")
+            print(table(run_all(SimSettings(crop=crop, **kw))))

@@ -11,10 +11,10 @@ from app.services.estimation.satellite_settings import (
     satellite_r_mm2,
 )
 from app.services.estimation.parameters import DEFAULT_CROPS, DEFAULT_SOIL_TYPES, SoilCropParams, get_crop_params
+from app.services.estimation.irrigation_rule import decide_irrigation
 from app.services.estimation.state_model import (
     F_jacobian,
     f_state,
-    irrigation_control,
     relative_available_water,
     stress_level,
 )
@@ -73,7 +73,14 @@ class FarmEstimatorService:
         date: str | None = None,
         auto_irrigate: bool = True,
         explicit_irrigation_mm: float | None = None,
+        expected_rain_next_mm: float = 0.0,
     ):
+        """
+        One filter day. The irrigation recommendation is decided on the day's predicted
+        state (after today's weather and any recorded irrigation), with its uncertainty
+        (irrigation_rule.decide_irrigation). With auto_irrigate (demo/simulation) and no
+        recorded irrigation, the recommendation is applied and added to the prediction.
+        """
         inputs = self._prepare_daily_inputs(
             params=params,
             weather=weather,
@@ -83,13 +90,7 @@ class FarmEstimatorService:
             date=date,
         )
 
-        theta_now = float(ekf.x[0])
-        if explicit_irrigation_mm is not None:
-            irrigation_mm = float(explicit_irrigation_mm)
-        elif auto_irrigate:
-            irrigation_mm = irrigation_control(theta_now, params)
-        else:
-            irrigation_mm = 0.0
+        irrigation_mm = float(explicit_irrigation_mm) if explicit_irrigation_mm is not None else 0.0
 
         u = {
             "rain_mm": float(inputs["rain_mm"]),
@@ -107,6 +108,15 @@ class FarmEstimatorService:
             u=u,
             params=params,
         )
+
+        decision = decide_irrigation(
+            float(x_pred[0]), float(P_pred[0, 0]), params, expected_rain_mm=expected_rain_next_mm,
+        )
+        if explicit_irrigation_mm is None and auto_irrigate and decision.dose_mm > 0:
+            # Irrigation is a known input: it shifts the prediction, P is unchanged.
+            irrigation_mm = decision.dose_mm
+            ekf.x = np.array([clamp(float(x_pred[0]) + irrigation_mm, params.theta_min, params.theta_max)])
+            x_pred = ekf.x
 
         updated = False
         kalman_gain = None
@@ -146,6 +156,10 @@ class FarmEstimatorService:
             "moisture_std_mm": inputs["moisture_std_mm"],
             "satellite_available": bool(inputs["satellite_available"]),
             "irrigation_mm": float(irrigation_mm),
+            "recommended_irrigation_mm": float(decision.dose_mm),
+            "irrigation_low_mm": float(decision.low_mm),
+            "irrigation_trigger_mm": float(decision.trigger_mm),
+            "expected_rain_next_mm": float(decision.expected_rain_mm),
             "x_pred": float(x_pred[0]),
             "P_pred": float(P_pred[0, 0]),
             "x_upd": float(x_upd[0]),

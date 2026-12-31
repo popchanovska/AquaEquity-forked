@@ -156,7 +156,7 @@ def fetch_weather_range(
         query = urlencode({
             "latitude": latitude,
             "longitude": longitude,
-            "daily": "precipitation_sum,et0_fao_evapotranspiration",
+            "daily": "precipitation_sum,et0_fao_evapotranspiration,precipitation_probability_max",
             "start_date": start_date[:10],
             "end_date": end_date[:10],
             "timezone": "auto",
@@ -173,6 +173,7 @@ def fetch_weather_range(
         dates = daily.get("time") or []
         rain_list = daily.get("precipitation_sum") or []
         et0_list = daily.get("et0_fao_evapotranspiration") or []
+        chance_list = daily.get("precipitation_probability_max") or []
 
         result = []
         for i, day_str in enumerate(dates):
@@ -184,6 +185,8 @@ def fetch_weather_range(
                 "et0_mm": et0_mm,
                 **_weather_uncertainty(rain_mm, et0_mm),
                 "weather_source": "open-meteo",
+                # Chance of rain 0-100 %, None when Open-Meteo has none (e.g. past days).
+                "rain_probability_pct": chance_list[i] if i < len(chance_list) else None,
             })
         return result if result else _fallback_range()
     except (HTTPError, URLError, TimeoutError, ValueError, OSError, json.JSONDecodeError):
