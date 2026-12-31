@@ -132,3 +132,20 @@ describe("counts agree between Dashboard and Overview", () => {
     expect(within(card).getByText("0")).toBeInTheDocument();
   });
 });
+
+describe("Overview page (plan 009)", () => {
+  it("says Smart irrigation for Macedonia", () => {
+    farmsForOverview.current = [moderateNoWater];
+    wrap(<Overview />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Smart irrigation for Macedonia");
+  });
+
+  it("regions list is as tall as the map and scrolls inside on wide screens", () => {
+    farmsForOverview.current = [needsWater, moderateNoWater];
+    wrap(<Overview />);
+    const list = screen.getByTestId("regions-list");
+    expect(list).toHaveClass("lg:h-[520px]", "lg:overflow-y-auto");
+    expect(screen.getByText("1 region")).toBeInTheDocument();
+  });
+});
+

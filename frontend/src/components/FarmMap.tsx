@@ -4,8 +4,32 @@ import L from "leaflet";
 import { type EnrichedFarm } from "@/hooks/useFarmData";
 import { farmPolygon, stressColor } from "@/lib/irrigation";
 
-// Fix default icon path issues (defensive — we use polygons, not markers)
+// Fix default icon path issues (defensive — pins use our own inline SVG, not image icons)
 delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
+
+/** A map pin in the farm's status colour, drawn as inline SVG (no image files). */
+function pinIcon(color: string): L.DivIcon {
+  return L.divIcon({
+    className: "farm-pin",
+    html: `<svg width="26" height="36" viewBox="0 0 26 36" aria-hidden="true">
+      <path d="M13 1C6.4 1 1 6.3 1 12.9 1 22 13 35 13 35s12-13 12-22.1C25 6.3 19.6 1 13 1z"
+        fill="${color}" stroke="white" stroke-width="2"/>
+      <circle cx="13" cy="13" r="4.5" fill="white"/>
+    </svg>`,
+    iconSize: [26, 36],
+    iconAnchor: [13, 35],
+    tooltipAnchor: [0, -32],
+  });
+}
+
+function farmTooltip(farm: EnrichedFarm): string {
+  return `<div class="text-xs">
+          <div class="font-semibold">${farm.name}</div>
+          <div>NDVI: ${farm.ndvi?.toFixed(2) ?? "—"}</div>
+          <div>Soil: ${farm.soilMoisture?.toFixed(0) ?? "—"}%</div>
+          <div class="capitalize">Stress: ${farm.stress}</div>
+        </div>`;
+}
 
 interface Props {
   farms: EnrichedFarm[];
@@ -86,19 +110,22 @@ export function FarmMap({ farms, onSelect, height = "520px" }: Props) {
         fillOpacity: 0.45,
       });
 
-      polygon.bindTooltip(
-        `<div class="text-xs">
-          <div class="font-semibold">${farm.name}</div>
-          <div>NDVI: ${farm.ndvi?.toFixed(2) ?? "—"}</div>
-          <div>Soil: ${farm.soilMoisture?.toFixed(0) ?? "—"}%</div>
-          <div class="capitalize">Stress: ${farm.stress}</div>
-        </div>`,
-        { direction: "top", offset: [0, -4], opacity: 1 },
-      );
-
+      polygon.bindTooltip(farmTooltip(farm), { direction: "top", offset: [0, -4], opacity: 1 });
       polygon.on("click", () => onSelectRef.current?.(farm));
       polygon.addTo(layer);
       bounds.extend(polygon.getBounds());
+
+      // Fields are small; the pin makes each farm easy to find and click at any zoom.
+      const pin = L.marker([farm.latitude, farm.longitude], {
+        icon: pinIcon(color),
+        title: farm.name,
+        alt: farm.name,
+        keyboard: true,
+        riseOnHover: true,
+      });
+      pin.bindTooltip(farmTooltip(farm), { direction: "top", opacity: 1 });
+      pin.on("click", () => onSelectRef.current?.(farm));
+      pin.addTo(layer);
     });
 
     if (bounds.isValid()) map.fitBounds(bounds.pad(0.45), { maxZoom: 8 });
